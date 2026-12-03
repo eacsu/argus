@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 from argus.models.preview import PreviewField
-from argus.models.servo_horn.parameters import SERVO_HORN_PARAMETERS
+from argus.models.servo_horn import SplineSocket
 from argus.models.sg90s import ServoParameters, build_servo
 
 
@@ -11,7 +11,10 @@ SG90S = ServoParameters(
     body_length=23.0, body_width=12.5, body_height=23.0,
     ear_span=33.0, ear_pitch=27.0, ear_height=18.5, ear_thickness=3.0, mounting_hole=2.2,
     shaft_x=-5.25, cover_height=5.8, output_height=3.5, screw_hole=2.05,
-    spline=replace(SERVO_HORN_PARAMETERS.socket, phase=63.0),
+    spline=SplineSocket(
+        teeth=20, major_diameter=4.8, minor_diameter=4.1, tip_angle=2.31,
+        phase=63.0, depth=3.5, clearance=0,
+    ),
 )
 
 FIELDS = (

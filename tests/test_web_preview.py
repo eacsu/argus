@@ -109,13 +109,41 @@ class TestWebPreview(unittest.TestCase):
         long = self.preview("base-servo", {})
         equal = self.preview("base-servo", {"horn_profile": 0})
         self.assertEqual((long.status_code, equal.status_code), (200, 200))
-        self.assertEqual(long.json()["parameters"]["span"], 33.58)
+        self.assertEqual(long.json()["parameters"]["span"], 33.5)
         self.assertEqual(equal.json()["parameters"]["span"], 26.25)
         self.assertNotEqual(long.json()["mesh"], equal.json()["mesh"])
+        narrow_long = self.preview("base-servo", {"plate_side": 38})
+        self.assertEqual(narrow_long.status_code, 422)
+        self.assertIn("plate_side", narrow_long.json()["detail"]["fields"])
         for invalid in (0.5, 2, True, "long"):
             response = self.preview("base-servo", {"horn_profile": invalid})
             self.assertEqual(response.status_code, 422)
             self.assertIn("horn_profile", response.json()["detail"]["fields"])
+
+    def test_short_arm_adjustment_moves_both_main_tips_relative_to_the_fixed_axis(self):
+        original = self.preview("servo-horn-long", {}).json()
+        self.assertEqual(original["parameters"]["short_arm_adjustment"], 0)
+        changes = {"short_arm_adjustment": 0.6}
+        response = self.preview("servo-horn-long", changes)
+        self.assertEqual(response.status_code, 200)
+        shifted = response.json()
+        for limit in ("min", "max"):
+            self.assertAlmostEqual(shifted["bounds"][limit][1], original["bounds"][limit][1] - 0.6)
+
+        single = self.preview("base-servo", changes)
+        self.assertEqual(single.status_code, 200)
+        self.assertNotEqual(single.json()["mesh"], self.preview("base-servo", {}).json()["mesh"])
+        split = self.preview("base-split", changes)
+        self.assertEqual(split.status_code, 200)
+        placed_horn = next(part for part in split.json()["parts"] if part["id"] == "servo_horn_long")
+        x, y = BASE_PARAMETERS.ring.center
+        self.assertAlmostEqual(placed_horn["bounds"]["max"][1], shifted["bounds"]["max"][1] + y)
+        self.assertAlmostEqual(placed_horn["bounds"]["min"][0], shifted["bounds"]["min"][0] + x)
+
+        equal = self.preview("base-servo", {**changes, "horn_profile": 0})
+        self.assertEqual(equal.json()["parameters"]["short_arm_adjustment"], 0)
+        invalid = self.preview("servo-horn-long", {"short_arm_adjustment": 1.3})
+        self.assertEqual(invalid.status_code, 422)
 
     def test_servo_horn_regenerates_and_rejects_invalid_socket_dimensions(self):
         response = self.preview("servo-horn", {"arm_hole_diameter": 1.4, "clearance": 0.1})

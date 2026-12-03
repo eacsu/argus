@@ -4,11 +4,15 @@ from dataclasses import replace
 
 from argus.models.preview import PreviewField, PreviewParameterError
 from argus.models.servo_horn import ServoHornParameters, build_servo_horn
-from argus.models.servo_horn.parameters import SERVO_HORN_PARAMETERS
+from argus.models.servo_horn.parameters import SERVO_HORN_PARAMETERS, with_short_arm_adjustment
+
+
+SHORT_ARM_ADJUSTMENT = PreviewField("short_arm_adjustment", "短臂微调", "适配", 0, -1.5, 1.2)
 
 
 def fields_for_horn(horn: ServoHornParameters) -> tuple[PreviewField, ...]:
-    return (
+    geometry_fields = (SHORT_ARM_ADJUSTMENT,) if horn.envelope.short_arm is not None else ()
+    return geometry_fields + (
         PreviewField("arm_hole_diameter", "臂孔直径", "螺钉孔", horn.arm_hole_diameter, 0.8, 2),
         PreviewField("center_hole_diameter", "中心通孔直径", "螺钉孔", horn.center_hole_diameter, 1.8, 2.5),
         PreviewField("major_diameter", "轴齿顶径", "内花键", horn.socket.major_diameter, 4.2, 5.8),
@@ -38,6 +42,7 @@ def build_preview(values: dict[str, float], *, horn: ServoHornParameters = SERVO
     if values["arm_hole_diameter"] >= minimum_spacing:
         raise PreviewParameterError({"arm_hole_diameter": "臂孔直径必须小于该舵盘的最小孔距。"})
     return build_servo_horn(replace(
-        horn, socket=socket, arm_hole_diameter=values["arm_hole_diameter"],
+        horn, envelope=with_short_arm_adjustment(horn.envelope, values.get(SHORT_ARM_ADJUSTMENT.key, 0)),
+        socket=socket, arm_hole_diameter=values["arm_hole_diameter"],
         center_hole_diameter=values["center_hole_diameter"],
     ))

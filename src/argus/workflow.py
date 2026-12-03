@@ -2,7 +2,6 @@
 
 import logging
 from collections.abc import Iterable
-from dataclasses import replace
 from pathlib import Path
 from shutil import copy2
 from tempfile import TemporaryDirectory
@@ -14,11 +13,9 @@ from argus.exporting import ExportError, stage_assembly, stage_part
 from argus.fitting import FitError, check_fit, fit_base, fit_bracket, fit_head
 from argus.models.base_servo.parameters import DEFAULT_HORN_PROFILE, HornProfile, build_base_for_horn
 from argus.models.base_split import DEFAULT_BASE_CONNECTION, BaseConnection
-from argus.models.base_split.parameters import HORNS, default_base
+from argus.models.base_split.parameters import default_base
 from argus.models.catalog import BASE_SERVO, BRACKET_PRINT, HEAD_PRINT, MODELS, SERVO_HORN_SPECS
 from argus.models.gimbal import ASSEMBLY_STEM, LOWER_BASE, SERVO, SNAP_UPPER_BASE, UPPER_BASE, UPPER_HORN, base_parts, gimbal_parts
-from argus.models.sg90s import build_servo
-from argus.models.sg90s.parameters import SG90S
 
 
 logger = logging.getLogger(__name__)
@@ -105,9 +102,6 @@ def build_and_export(
         try:
             if spec == BASE_SERVO:
                 shape = build_base_for_horn(horn_profile)
-            elif spec == SERVO:
-                socket = HORNS[horn_profile].socket
-                shape = build_servo(replace(SG90S, spline=replace(socket, phase=SG90S.spline.phase)))
             else:
                 shape = model.build_default()
             if len(shape.solids()) != 1 or not shape.is_valid:

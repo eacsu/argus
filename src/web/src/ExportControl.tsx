@@ -7,7 +7,7 @@ import './export.css'
 interface ExportControlProps {
   initialSelection: ExportId[]
   models: { id: ExportId; name: string }[]
-  previewParameters: (id: ExportId) => Preview['parameters'] | undefined
+  exportSettings: (id: ExportId) => { parameters?: Preview['parameters']; source: string }
   availableFormats?: readonly ExportFormat[]
 }
 
@@ -15,7 +15,7 @@ function toggleSelection<T>(values: T[], value: T, checked: boolean): T[] {
   return checked ? [...values, value] : values.filter((entry) => entry !== value)
 }
 
-export function ExportControl({ initialSelection, models, previewParameters, availableFormats = exportFormats }: ExportControlProps) {
+export function ExportControl({ initialSelection, models, exportSettings, availableFormats = exportFormats }: ExportControlProps) {
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const pending = useRef<AbortController | null>(null)
@@ -45,7 +45,7 @@ export function ExportControl({ initialSelection, models, previewParameters, ava
     event.preventDefault()
     if (!fileCount || pending.current) return
     const selectedModels = models.filter(({ id }) => modelIds.includes(id)).map(({ id }) => ({
-      id, parameters: previewParameters(id),
+      id, parameters: exportSettings(id).parameters,
     }))
     const selectedFormats = availableFormats.filter((format) => formats.includes(format))
     const request = new AbortController()
@@ -96,7 +96,7 @@ export function ExportControl({ initialSelection, models, previewParameters, ava
                   onChange={(event) => setModelIds(toggleSelection(modelIds, id, event.target.checked))} />
                 <span id={'export-name-' + id}>{name}</span>
                 <span id={'export-source-' + id} className="export-source">
-                  {previewParameters(id) ? '当前预览' : '默认参数'}
+                  {exportSettings(id).source}
                 </span>
               </label>
             ))}

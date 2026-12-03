@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { isFieldActive, type Draft, type Model } from './preview'
+import { isFieldActive, SHORT_ARM_ADJUSTMENT, type Draft, type Model } from './preview'
 
 export interface InspectorProps {
   model: Model
@@ -27,7 +27,7 @@ export function GenerateButton({ disabled, building, submit = false, onClick }: 
 }
 
 export function Inspector(props: InspectorProps & { close?: () => void }) {
-  const fields = props.model.fields.filter((field) => isFieldActive(field, props.draft))
+  const fields = props.model.fields.filter((field) => field.key !== SHORT_ARM_ADJUSTMENT && isFieldActive(field, props.draft))
   const groups = Array.from(new Set(fields.map((field) => field.group)))
   return (
     <form className="inspector" aria-labelledby="parameter-heading" noValidate

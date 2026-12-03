@@ -83,6 +83,11 @@ def build_lower(parameters: SplitBaseParameters) -> Part:
         horn_outline(parameters.horn, parameters.center, seat, clearance=parameters.side_clearance),
         (0, 0, thickness - seat + 1),
     ).build()
+    hub_start = seat + parameters.horn.arm_thickness
+    lower -= cylinder(
+        parameters.horn.hub_diameter / 2 + parameters.side_clearance,
+        (*parameters.center, hub_start), Z, thickness - hub_start + 1,
+    )
     lower -= cylinder(parameters.tool_diameter / 2, (*parameters.center, -1), Z, thickness + 2)
     return lower
 

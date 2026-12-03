@@ -2,10 +2,12 @@
 
 from dataclasses import replace
 
-from argus.models.base_servo.parameters import BASE_CONFIGURATIONS, DEFAULT_HORN_PROFILE, PROFILES, HornProfile
+from argus.models.base_servo.parameters import (
+    BASE_CONFIGURATIONS, CENTER_TOOL_DIAMETER, DEFAULT_HORN_PROFILE, LONG_HORN_ADJUSTMENT, PROFILES, HornProfile,
+)
 from argus.models.base_split import DEFAULT_BASE_CONNECTION, BaseConnection, BaseFasteners, SplitBaseParameters
 from argus.models.preview import PreviewChoice, PreviewField, PreviewParameterError
-from argus.models.servo_horn.parameters import LONG_HORN_PARAMETERS, SERVO_HORN_PARAMETERS
+from argus.models.servo_horn.parameters import LONG_HORN_PARAMETERS, SERVO_HORN_PARAMETERS, with_short_arm_adjustment
 
 
 HORNS = {HornProfile.LONG: LONG_HORN_PARAMETERS, HornProfile.EQUAL: SERVO_HORN_PARAMETERS}
@@ -30,7 +32,7 @@ def default_base(
         horn=horn.envelope,
         side_clearance=0.2,
         axial_clearance=0.15,
-        tool_diameter=4.8,
+        tool_diameter=CENTER_TOOL_DIAMETER,
         fasteners=BaseFasteners(),
         connection=connection,
     )
@@ -43,6 +45,7 @@ FIELDS = (
         PreviewChoice(value, label, {"lower_thickness": default_base(profile).lower_thickness})
         for value, (profile, label) in PROFILES.items()
     )),
+    LONG_HORN_ADJUSTMENT,
     PreviewField("side_clearance", "单边间隙", "适配", _DEFAULT.side_clearance, 0.05, 0.5),
     PreviewField("axial_clearance", "轴向留量", "适配", _DEFAULT.axial_clearance, 0.05, 0.3),
     PreviewField("plate_side", "底板边长", "底座", _DEFAULT.plate_side, 40, 55),
@@ -70,6 +73,11 @@ def split_configuration(values: dict[str, float]) -> tuple[HornProfile, SplitBas
         side_clearance=values["side_clearance"], axial_clearance=values["axial_clearance"],
         snap_fit=replace(base.snap_fit, clearance=values["snap_clearance"]),
     )
+    if profile == HornProfile.LONG:
+        horn = with_short_arm_adjustment(base.horn, values.get(LONG_HORN_ADJUSTMENT.key, 0))
+        if max(horn.main_reaches()) + base.side_clearance > base.plate_side / 2 - 1:
+            raise PreviewParameterError({"plate_side": "凹槽两端至少需保留 1 mm 底板边距。"})
+        base = replace(base, horn=horn)
     if connection == BaseConnection.M3:
         reach = fasteners.thread_reach(base.lower_thickness)
         if not fasteners.insert_length - 1e-6 <= reach <= fasteners.pilot_depth - 0.2 + 1e-6:

@@ -2,7 +2,8 @@
 
 from dataclasses import replace
 
-from argus.models.servo_horn import HornArm, HornEnvelope, ServoHornParameters, SplineSocket
+from argus.models.servo_horn import HornArm, HornEnvelope, ServoHornParameters
+from argus.models.sg90s.parameters import SG90S
 
 
 HORN_ENVELOPE = HornEnvelope(
@@ -14,38 +15,63 @@ HORN_ENVELOPE = HornEnvelope(
 
 SERVO_HORN_PARAMETERS = ServoHornParameters(
     envelope=HORN_ENVELOPE,
-    socket=SplineSocket(
-        teeth=20,
-        major_diameter=4.8,
-        minor_diameter=4.1,
-        tip_angle=2.31,
-        phase=13.3917,
-        depth=2.8,
-        clearance=0.05,
-    ),
+    socket=replace(SG90S.spline, phase=13.3917, depth=2.8, clearance=0.05),
     arm_hole_diameter=1.2,
     center_hole_diameter=2.1,
 )
 
 
-# The drawing dimensions the outer pair pitch; interpolate the unmarked gaps.
-LONG_FIRST_HOLE = 4.4
-LONG_OUTER_PAIR_PITCH = 2.43
-LONG_OUTERMOST_HOLE = 15.4
-LONG_PENULTIMATE_HOLE = LONG_OUTERMOST_HOLE - LONG_OUTER_PAIR_PITCH
-LONG_HOLE_OFFSETS = tuple(
-    LONG_FIRST_HOLE + (LONG_PENULTIMATE_HOLE - LONG_FIRST_HOLE) * index / 5 for index in range(6)
-) + (LONG_OUTERMOST_HOLE,)
+LONG_ARM_HOLE_DIAMETER = 1.45
+LONG_CENTER_HOLE_DIAMETER = 2.36
+LONG_SPAN = 33.5
+OUTER_PAIR_PITCH = 2.43
+LONG_TIP_TO_OUTER_HOLE = 1.15
+SHORT_OUTERMOST_HOLE = 6.55
+TIP_TO_NEAREST_CENTER_HOLE_EDGE = (13.58, 16.0)  # +Y six-hole tip, -Y seven-hole tip
+_EDGE_SCALE = (LONG_SPAN - LONG_CENTER_HOLE_DIAMETER) / sum(TIP_TO_NEAREST_CENTER_HOLE_EDGE)
+_MAIN_REACHES = tuple(
+    edge * _EDGE_SCALE + LONG_CENTER_HOLE_DIAMETER / 2 for edge in TIP_TO_NEAREST_CENTER_HOLE_EDGE
+)
+
+
+def _long_arm_row(count: int, outside_span: float, reach: float) -> tuple[float, ...]:
+    """Convert the sample's edge-to-edge row span to hole centers."""
+    last = reach - LONG_TIP_TO_OUTER_HOLE
+    first = last - (outside_span - LONG_ARM_HOLE_DIAMETER)
+    pitch = (last - OUTER_PAIR_PITCH - first) / (count - 2)
+    return tuple(first + index * pitch for index in range(count - 1)) + (last,)
 
 LONG_HORN_PARAMETERS = ServoHornParameters(
     envelope=HornEnvelope(
-        main_arm=HornArm(span=33.58, tip_width=4.65, hole_offsets=LONG_HOLE_OFFSETS),
-        short_arm=HornArm(span=19.8, tip_width=4.2, hole_offsets=(5.3, 5.3 + LONG_OUTER_PAIR_PITCH)),
+        main_arm=HornArm(
+            span=LONG_SPAN, tip_width=4.1, root_width=6.4,
+            hole_offsets=_long_arm_row(6, 11, _MAIN_REACHES[0]),
+        ),
+        short_arm=HornArm(
+            span=16.3, tip_width=3.6,
+            hole_offsets=(SHORT_OUTERMOST_HOLE - OUTER_PAIR_PITCH, SHORT_OUTERMOST_HOLE),
+        ),
         hub_diameter=6.74,
         arm_thickness=2.25,
         overall_height=4.62,
+        opposite_main_holes=_long_arm_row(7, 13, _MAIN_REACHES[1]),
+        main_midpoint=(_MAIN_REACHES[0] - _MAIN_REACHES[1]) / 2,
+        opposite_main_root_width=6.8,
     ),
-    socket=replace(SERVO_HORN_PARAMETERS.socket, major_diameter=4.65, minor_diameter=3.95, depth=3.4),
-    arm_hole_diameter=1.45,
-    center_hole_diameter=2.36,
+    socket=replace(SERVO_HORN_PARAMETERS.socket, depth=3.4, clearance=0.1),
+    arm_hole_diameter=LONG_ARM_HOLE_DIAMETER,
+    center_hole_diameter=LONG_CENTER_HOLE_DIAMETER,
 )
+
+
+def with_short_arm_adjustment(envelope: HornEnvelope, shift: float) -> HornEnvelope:
+    """Move the transverse arms and hub towards +Y when viewed against the fixed main tips."""
+    if not shift:
+        return envelope
+    positive, negative = envelope.arms()[1::2]
+    return replace(
+        envelope,
+        main_midpoint=envelope.main_midpoint - shift,
+        main_arm=replace(positive, hole_offsets=tuple(offset - shift for offset in positive.hole_offsets)),
+        opposite_main_holes=tuple(offset + shift for offset in negative.hole_offsets),
+    )

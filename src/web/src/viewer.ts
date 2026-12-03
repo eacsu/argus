@@ -1,18 +1,19 @@
 import {
   AmbientLight, BufferGeometry, Color, DirectionalLight, EdgesGeometry, Float32BufferAttribute,
   GridHelper, Group, LineBasicMaterial, LineSegments, Mesh, MeshStandardMaterial, OrthographicCamera,
-  Scene, Vector3, WebGLRenderer,
+  MOUSE, Scene, TOUCH, Vector3, WebGLRenderer,
 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { Preview } from './preview'
 
-export type View = 'iso' | 'top' | 'front' | 'side'
+export type View = 'iso' | 'top' | 'front' | 'side' | 'actual'
 
 const VIEWS: Record<View, Vector3> = {
   iso: new Vector3(1.05, -1.45, 1.05),
   top: new Vector3(0, 0, 1),
   front: new Vector3(0, -1, 0),
   side: new Vector3(1, 0, 0),
+  actual: new Vector3(0, 0, 1),
 }
 
 export function createViewer(canvas: HTMLCanvasElement) {
@@ -58,19 +59,24 @@ export function createViewer(canvas: HTMLCanvasElement) {
   const center = new Vector3()
   let span = 65
   let currentModel: Preview['model'] | undefined
+  let view: View = 'iso'
+  let screenScale: number | undefined
 
   const draw = () => renderer.render(scene, camera)
   const resize = () => {
-    const width = Math.max(1, canvas.clientWidth)
-    const height = Math.max(1, canvas.clientHeight)
+    const bounds = canvas.getBoundingClientRect()
+    const width = Math.max(1, bounds.width)
+    const height = Math.max(1, bounds.height)
     const aspect = width / height
-    const fitSize = Math.min(width / 0.8, height)
-    const half = span * height / (2 * fitSize)
+    const visibleHeight = screenScale ? height / screenScale : span * height / Math.min(width / 0.8, height)
+    const half = visibleHeight / 2
     camera.left = -half * aspect
     camera.right = half * aspect
     camera.top = half
     camera.bottom = -half
     camera.updateProjectionMatrix()
+    const pixelRatio = Math.min(2, window.devicePixelRatio)
+    if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio)
     renderer.setSize(width, height, false)
     draw()
   }
@@ -83,12 +89,23 @@ export function createViewer(canvas: HTMLCanvasElement) {
     orbit.update()
     draw()
   }
-  const setView = (view: View) => {
-    camera.up.set(0, view === 'top' ? 1 : 0, view === 'top' ? 0 : 1)
+  const setView = (nextView: View, pixelsPerMm?: number) => {
+    const actual = nextView === 'actual'
+    const previousActual = view === 'actual'
+    view = nextView
+    screenScale = actual ? pixelsPerMm : undefined
+    orbit.enableZoom = !actual
+    orbit.enableRotate = !actual
+    orbit.mouseButtons.LEFT = actual ? MOUSE.PAN : MOUSE.ROTATE
+    orbit.touches.ONE = actual ? TOUCH.PAN : TOUCH.ROTATE
+    grid.visible = !actual
+    if (actual || previousActual) camera.zoom = 1
+    const overhead = view === 'top' || actual
+    camera.up.set(0, overhead ? 1 : 0, overhead ? 0 : 1)
     orbit.target.copy(center)
     camera.position.copy(center).addScaledVector(VIEWS[view].clone().normalize(), 150)
     orbit.update()
-    draw()
+    resize()
   }
 
   function clearMesh() {
@@ -114,12 +131,18 @@ export function createViewer(canvas: HTMLCanvasElement) {
     }
     const minimum = new Vector3(...preview.bounds.min)
     const maximum = new Vector3(...preview.bounds.max)
-    center.addVectors(minimum, maximum).multiplyScalar(0.5)
+    const nextCenter = new Vector3().addVectors(minimum, maximum).multiplyScalar(0.5)
+    if (currentModel === preview.model && view === 'actual') {
+      const delta = nextCenter.clone().sub(center)
+      camera.position.add(delta)
+      orbit.target.add(delta)
+      orbit.update()
+    }
+    center.copy(nextCenter)
     grid.position.set(center.x, center.y, minimum.z - 0.25)
     span = Math.max(10, maximum.distanceTo(minimum) * 1.32)
     resize()
     if (currentModel !== preview.model) {
-      setView('iso')
       fit()
       currentModel = preview.model
     }
@@ -136,6 +159,7 @@ export function createViewer(canvas: HTMLCanvasElement) {
     setView,
     fit,
     zoom(factor: number) {
+      if (view === 'actual') return
       camera.zoom = Math.max(orbit.minZoom, Math.min(orbit.maxZoom, camera.zoom * factor))
       camera.updateProjectionMatrix()
       draw()

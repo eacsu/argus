@@ -4,7 +4,7 @@ import { BASE_EXPORTS, BASE_VIEWS, basePreview, type BaseView } from './assembly
 import type { ExportId } from './export'
 import { ExportControl } from './ExportControl'
 import { GenerateButton, Inspector, type InspectorProps } from './Inspector'
-import { changeDraft, defaults, generate, getModels, parseDraft, PreviewError, stateModel, type Draft, type Model, type ModelId, type Preview } from './preview'
+import { changeDraft, defaults, generate, getModels, parseDraft, PreviewError, SHORT_ARM_ADJUSTMENT, stateModel, type Draft, type Model, type ModelId, type Preview } from './preview'
 import { DEFAULT_MODEL, followModelLink, modelPath, useModelPath } from './routing'
 import { Viewport } from './Viewport'
 
@@ -22,6 +22,35 @@ function subscribe(listener: () => void) {
 }
 
 const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
+const shortArmStorage = 'argus.short-arm-adjustment'
+
+function loadShortArmAdjustment(): number {
+  try {
+    const value = Number(sessionStorage.getItem(shortArmStorage))
+    if (Number.isFinite(value)) return value
+  } catch {
+    // An unavailable session store still permits adjustment on the open page.
+  }
+  return 0
+}
+
+function withAdjustment(model: Model, draft: Draft, value: number): Draft {
+  return model.fields.some(({ key }) => key === SHORT_ARM_ADJUSTMENT)
+    ? { ...draft, [SHORT_ARM_ADJUSTMENT]: String(value) }
+    : draft
+}
+
+function adjustmentField(model?: Model, parameters?: Preview['parameters']) {
+  const field = model?.fields.find(({ key }) => key === SHORT_ARM_ADJUSTMENT)
+  if (!field?.active_when) return field
+  const [key, required] = field.active_when
+  const choice = parameters?.[key] ?? model?.fields.find((entry) => entry.key === key)?.default
+  return choice === required ? field : undefined
+}
+
+function draftFromParameters(parameters: Preview['parameters']): Draft {
+  return Object.fromEntries(Object.entries(parameters).map(([key, value]) => [key, String(value)]))
+}
 
 function App() {
   const [models, setModels] = useState<Model[]>([])
@@ -29,13 +58,17 @@ function App() {
   const [catalogAttempt, retryCatalog] = useState(0)
   const [states, setStates] = useState<Partial<Record<ModelId, ModelState>>>({})
   const [baseView, setBaseView] = useState<BaseView>('closed')
+  const [savedAdjustment, setShortArmAdjustment] = useState(loadShortArmAdjustment)
   const inFlight = useRef(new Set<ModelId>())
   const dialog = useRef<HTMLDialogElement>(null)
   const parametersButton = useRef<HTMLButtonElement>(null)
   const narrow = useSyncExternalStore(subscribe, () => medium.matches)
   const pathname = useModelPath()
+  const catalogAdjustment = adjustmentField(models.find(({ id }) => id === 'servo-horn-long'))
+  const shortArmAdjustment = catalogAdjustment && savedAdjustment >= catalogAdjustment.minimum &&
+    savedAdjustment <= catalogAdjustment.maximum ? savedAdjustment : 0
 
-  const renderModel = useCallback((model: Model, draft: Draft) => {
+  const renderModel = useCallback((model: Model, draft: Draft, options?: { preserveDraft?: boolean; applyAdjustment?: boolean }) => {
     const id = stateModel(model.id)
     if (inFlight.current.has(id)) return
     const { values, errors } = parseDraft(model, draft)
@@ -43,11 +76,24 @@ function App() {
     inFlight.current.add(id)
     void generate(id, values).then((preview) => {
       if (preview.model !== id) throw new PreviewError('返回结果与零件不匹配，请重试。')
-      setStates((current) => ({ ...current, [id]: { draft, status: 'ready', preview } }))
+      if (options?.applyAdjustment) {
+        const value = preview.parameters[SHORT_ARM_ADJUSTMENT]
+        setShortArmAdjustment(value)
+        try {
+          sessionStorage.setItem(shortArmStorage, String(value))
+        } catch {
+          // The applied adjustment remains available on the open page.
+        }
+      }
+      setStates((current) => ({
+        ...current, [id]: { draft: options?.preserveDraft ? current[id]?.draft ?? draft : draft, status: 'ready', preview },
+      }))
     }).catch((error: unknown) => {
       const failure = error instanceof PreviewError ? error : new PreviewError('无法连接到生成服务，请重试。')
       setStates((current) => ({
-        ...current, [id]: { ...current[id], draft, status: 'failed', error: failure },
+        ...current, [id]: {
+          ...current[id], draft: options?.preserveDraft ? current[id]?.draft ?? draft : draft, status: 'failed', error: failure,
+        },
       }))
     }).finally(() => {
       inFlight.current.delete(id)
@@ -67,9 +113,16 @@ function App() {
   const model = models.find((entry) => modelPath(entry.id) === pathname)
   const stateId = model && stateModel(model.id)
   const savedState = stateId && states[stateId]
+  const generated = savedState?.preview?.parameters
+  const needsAdjustment = Boolean(savedState?.status === 'ready' && generated && adjustmentField(model, generated) &&
+    generated[SHORT_ARM_ADJUSTMENT] !== shortArmAdjustment)
   useEffect(() => {
-    if (model && !savedState) renderModel(model, defaults(model))
-  }, [model, savedState, renderModel])
+    if (!model) return
+    if (!savedState) renderModel(model, withAdjustment(model, defaults(model), shortArmAdjustment))
+    if (needsAdjustment && generated) {
+      renderModel(model, withAdjustment(model, draftFromParameters(generated), shortArmAdjustment), { preserveDraft: true })
+    }
+  }, [model, savedState, renderModel, shortArmAdjustment, needsAdjustment, generated])
 
   const modelName = model?.name
   useEffect(() => {
@@ -79,10 +132,10 @@ function App() {
 
   const missingModel = Boolean(models.length && !model)
   const state: ModelState | undefined = model && (savedState ?? { draft: defaults(model), status: 'building' })
-  const modelDraft = state?.draft
+  const modelDraft = model && state && withAdjustment(model, state.draft, shortArmAdjustment)
   const parsed = model && modelDraft ? parseDraft(model, modelDraft) : { values: {}, errors: {} }
   const errors = { ...state?.error?.fields, ...parsed.errors }
-  const isBuilding = state?.status === 'building'
+  const isBuilding = state?.status === 'building' || needsAdjustment
   const result = state?.preview
   const splitBase = model?.id === 'base-split'
   const entireAssembly = model?.id === 'gimbal-assembly'
@@ -91,7 +144,7 @@ function App() {
   const canGenerate = Boolean(state && !isBuilding && !Object.keys(parsed.errors).length &&
     (different || !result || state.error))
   const canReset = Boolean(model && modelDraft &&
-    model.fields.some((field) => modelDraft[field.key] !== String(field.default)))
+    model.fields.some((field) => field.key !== SHORT_ARM_ADJUSTMENT && modelDraft[field.key] !== String(field.default)))
   const dimensions = displayed?.bounds.max.map((max, index) => number.format(max - displayed.bounds.min[index])).join(' × ')
 
   function updateDraft(update: (draft: Draft) => Draft) {
@@ -115,6 +168,15 @@ function App() {
       ...current, [stateId]: { ...current[stateId], draft: modelDraft, status: 'building', error: undefined },
     }))
     renderModel(model, modelDraft)
+  }
+
+  function applyShortArmAdjustment(value: number) {
+    if (!model || !stateId || !result || isBuilding || inFlight.current.has(stateId) || value === shortArmAdjustment) return
+    const draft = withAdjustment(model, draftFromParameters(result.parameters), value)
+    setStates((current) => ({
+      ...current, [stateId]: { ...current[stateId], draft: current[stateId]?.draft ?? draft, status: 'building', error: undefined },
+    }))
+    renderModel(model, draft, { preserveDraft: true, applyAdjustment: true })
   }
 
   const failure = state?.error
@@ -144,10 +206,17 @@ function App() {
     ? baseView === 'closed' ? BASE_EXPORTS.map(({ id }) => id) : [baseView === 'upper' ? 'base-upper' : 'base-lower']
     : model ? [model.id] : []
 
-  function exportParameters(id: ExportId) {
-    if (id === 'base-lower' || id === 'base-upper' || id === 'gimbal-assembly') return states['base-split']?.preview?.parameters
-    return states[id]?.preview?.parameters
+  function exportSettings(id: ExportId) {
+    const key = id === 'base-lower' || id === 'base-upper' ? 'base-split' : stateModel(id)
+    const parameters = states[key]?.preview?.parameters
+    const field = adjustmentField(models.find((entry) => entry.id === key), parameters)
+    if (field && (parameters?.[SHORT_ARM_ADJUSTMENT] ?? field.default) !== shortArmAdjustment) {
+      return { parameters: { ...parameters, [SHORT_ARM_ADJUSTMENT]: shortArmAdjustment }, source: '短臂校准参数' }
+    }
+    return { parameters, source: parameters ? '当前预览' : '默认参数' }
   }
+
+  const shortArmField = model?.id === 'servo-horn-long' ? adjustmentField(model) : undefined
 
   return (
     <div className="app-shell">
@@ -188,7 +257,7 @@ function App() {
               </div>
               <div className="preview-heading-actions">
                 <ExportControl key={model.id} initialSelection={initialExport} models={exportModels}
-                  previewParameters={exportParameters} availableFormats={entireAssembly ? ['step'] : undefined} />
+                  exportSettings={exportSettings} availableFormats={entireAssembly ? ['step'] : undefined} />
                 {narrow && <button type="button" className="secondary-button" ref={parametersButton} aria-haspopup="dialog"
                   onClick={() => dialog.current?.showModal()}>参数</button>}
               </div>
@@ -200,7 +269,10 @@ function App() {
                   {BASE_VIEWS.map(({ value, name }) => <button key={value} type="button" className="text-button"
                     aria-pressed={baseView === value} onClick={() => setBaseView(value)}>{name}</button>)}
                 </div>}
-                <Viewport key={model.id} name={model.name} preview={displayed} loading={isBuilding} status={statusContent} />
+                <Viewport key={model.id} name={model.name} preview={displayed} loading={isBuilding} status={statusContent}
+                  shortArm={shortArmField && {
+                    field: shortArmField, value: shortArmAdjustment, apply: applyShortArmAdjustment,
+                  }} />
                 {narrow && <div className="mobile-generate">
                   <GenerateButton building={isBuilding} disabled={!canGenerate} onClick={submitPreview} />
                 </div>}

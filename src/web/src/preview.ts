@@ -1,6 +1,8 @@
 export type ModelId = 'base' | 'base-servo' | 'base-split' | 'gimbal-assembly' | 'sg90s' | 'servo-horn' | 'servo-horn-single' |
   'servo-horn-long' | 'bracket' | 'bracket-print' | 'head' | 'head-print'
 
+export const SHORT_ARM_ADJUSTMENT = 'short_arm_adjustment'
+
 export function stateModel(id: ModelId): ModelId {
   return id === 'gimbal-assembly' ? 'base-split' : id
 }

@@ -65,19 +65,18 @@ def base_parts(base: SplitBaseParameters) -> tuple[PlacedPart, PlacedPart]:
 
 
 def gimbal_parts(profile: HornProfile, base: SplitBaseParameters) -> tuple[PlacedPart, ...]:
-    horn = HORNS[profile]
+    horn = replace(HORNS[profile], envelope=base.horn)
     horn_pose = BASE_POSE * Pos(*base.center, base.seat_height)
     tip = base.seat_height + horn.envelope.overall_height - horn.socket.depth + SPLINE_END_CLEARANCE
     offset = BASE_POSE * Pos(0, 0, tip - REFERENCE_TIP_Z) * BASE_POSE.inverse()
-    lower_servo = replace(SG90S, spline=replace(horn.socket, phase=LOWER_SERVO_CLOCK - horn.socket.phase))
     lower_pose = (
         BASE_POSE * Pos(*base.center, tip) * Rot(180, 0, -LOWER_SERVO_CLOCK)
-        * Pos(-lower_servo.shaft_x, 0, -lower_servo.tip_height)
+        * Pos(-SG90S.shaft_x, 0, -SG90S.tip_height)
     )
     parts = [
         *base_parts(base),
         PlacedPart(HORN_PARTS[profile], build_servo_horn(horn), horn_pose),
-        PlacedPart(LOWER_SERVO, build_servo(lower_servo), lower_pose),
+        PlacedPart(LOWER_SERVO, build_servo(SG90S), lower_pose),
         PlacedPart(UPPER_SERVO, build_servo(upper_servo_parameters()), offset * UPPER_SERVO_POSE),
         PlacedPart(BRACKET, build_bracket(BRACKET_PARAMETERS), offset * BRACKET_POSE),
         PlacedPart(HEAD, build_head(HEAD_PARAMETERS), offset * HEAD_POSE),

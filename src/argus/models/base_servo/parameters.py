@@ -6,6 +6,7 @@ from enum import StrEnum
 from argus.models.base.parameters import BASE_PARAMETERS
 from argus.models.base_servo import HornParameters, build_servo_base
 from argus.models.servo_horn.parameters import HORN_ENVELOPE, LONG_HORN_PARAMETERS
+from argus.models.servo_horn.preview import SHORT_ARM_ADJUSTMENT
 
 
 class HornProfile(StrEnum):
@@ -14,10 +15,15 @@ class HornProfile(StrEnum):
 
 
 DEFAULT_HORN_PROFILE = HornProfile.LONG
+CENTER_TOOL_DIAMETER = 4.8
 PROFILES = {
     1: (HornProfile.LONG, "长短臂舵盘"),
     0: (HornProfile.EQUAL, "等臂十字舵盘"),
 }
+LONG_HORN_ADJUSTMENT = replace(
+    SHORT_ARM_ADJUSTMENT,
+    active_when=("horn_profile", next(value for value, (profile, _) in PROFILES.items() if profile == HornProfile.LONG)),
+)
 
 
 HORN_PARAMETERS = HornParameters(
@@ -37,9 +43,9 @@ SERVO_BASE_PARAMETERS = replace(
 
 LONG_HORN_SEAT = HornParameters(
     envelope=LONG_HORN_PARAMETERS.envelope,
-    mounting_hole_indices=(1, 5),
+    mounting_hole_indices=(-1, -2),
     fastener_diameter=1.6,
-    center_hole_diameter=2.56,
+    center_hole_diameter=CENTER_TOOL_DIAMETER,
     clearance=0.2,
 )
 LONG_SERVO_BASE_PARAMETERS = replace(
